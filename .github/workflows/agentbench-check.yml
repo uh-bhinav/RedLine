@@ -1,9 +1,11 @@
 name: AgentBench Reliability Check
 
+# Checks the agent version registered on the LIVE deployment through the
+# agentbench CLI (HTTP only). Manual trigger: the per-PR model gate is the
+# "ML Model Validation" job in ci.yml, which tests the PR's own code.
 on:
-  pull_request:
-    branches: [main]
-    
+  workflow_dispatch:
+
 permissions:
   checks: write
   contents: read

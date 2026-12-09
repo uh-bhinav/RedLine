@@ -1,0 +1,222 @@
+# Production stack for the live Azure VM. Deployed by .github/workflows/deploy.yml
+# on every merge to main. Differences from the dev docker-compose.yml:
+#   - Pulls pre-built, SHA-tagged images from GHCR (no `build:`), so the exact
+#     image that passed CI is the one that runs.
+#   - Runs the eval worker and load worker as containers (in dev they run on the host).
+#   - No host ports except Caddy's 80/443: databases are reachable only on the
+#     internal Docker network.
+#   - Memory caps sized for a 4 GiB VM.
+#   - No pgbouncer or redpanda-console (dev-only conveniences).
+#
+# Requires a .env next to this file (written by the deploy workflow from GitHub
+# secrets) defining: IMAGE_REGISTRY, IMAGE_TAG, DOMAIN, POSTGRES_*, JWT_SECRET_KEY,
+# GEMINI_API_KEY, CLICKHOUSE_PASSWORD, CLICKHOUSE_ADMIN_PASSWORD, SEED_ADMIN_PASSWORD.
+
+x-app-env: &app-env
+  DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+  REDIS_URL: "redis://redis:6379/0"
+  REDPANDA_BOOTSTRAP_SERVERS: "redpanda:9092"
+  CLICKHOUSE_HOST: "clickhouse"
+  CLICKHOUSE_PORT: "9000"
+  CLICKHOUSE_USER: "redline_app"
+  CLICKHOUSE_ADMIN_USER: "default"
+  OTEL_EXPORTER_ENDPOINT: "http://tempo:4317"
+
+x-app: &app
+  image: ${IMAGE_REGISTRY}/redline-eval_service:${IMAGE_TAG}
+  restart: unless-stopped
+  env_file: .env
+  environment: *app-env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    redpanda:
+      condition: service_healthy
+    clickhouse:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 128m
+
+  redpanda:
+    image: redpandadata/redpanda:v26.1.11
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092
+      - --advertise-kafka-addr internal://redpanda:9092
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+      - --mode dev-container
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --default-log-level=warn
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+    mem_limit: 768m
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: redline
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD}
+    volumes:
+      - ch_data:/var/lib/clickhouse
+      - ./infra/prod/clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro
+      - ./infra/clickhouse-users.xml:/etc/clickhouse-server/users.d/init-users.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 900m
+
+  tempo:
+    image: grafana/tempo:2.5.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./infra/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    mem_limit: 256m
+
+  # One-off job, run by the deploy workflow before the app starts:
+  # migrations, Kafka topics, ClickHouse schema, seed data, eval suites, agent versions.
+  # Every step is idempotent, so it's safe on every deploy.
+  migrate:
+    <<: *app
+    restart: "no"
+    profiles: ["tools"]
+    volumes:
+      - ./eval-suites:/app/eval-suites:ro
+      - ./alembic.ini:/app/alembic.ini:ro
+    command: ["sh", "/app/apps/api/scripts/prod_bootstrap.sh"]
+
+  eval_service:
+    <<: *app
+    image: ${IMAGE_REGISTRY}/redline-eval_service:${IMAGE_TAG}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8001/health\", timeout=3)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+
+  agent_service:
+    <<: *app
+    image: ${IMAGE_REGISTRY}/redline-agent_service:${IMAGE_TAG}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8002/health\", timeout=3)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+
+  gate_service:
+    <<: *app
+    image: ${IMAGE_REGISTRY}/redline-gate_service:${IMAGE_TAG}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8003/health\", timeout=3)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+
+  eval_worker:
+    <<: *app
+    command: ["python", "-m", "apps.api.workers.eval_worker_v2"]
+    mem_limit: 512m
+
+  load_worker:
+    <<: *app
+    command: ["python", "-m", "apps.api.workers.load_worker"]
+    mem_limit: 256m
+
+  gateway:
+    image: ${IMAGE_REGISTRY}/redline-gateway:${IMAGE_TAG}
+    restart: unless-stopped
+    depends_on:
+      eval_service:
+        condition: service_healthy
+      agent_service:
+        condition: service_healthy
+      gate_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 64m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/prod/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  pg_data:
+  redis_data:
+  redpanda_data:
+  ch_data:
+  tempo_data:
+  caddy_data:
+  caddy_config:

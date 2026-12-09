@@ -1,0 +1,7 @@
+# Public entrypoint. Caddy obtains and renews a Let's Encrypt certificate for
+# $DOMAIN automatically, then forwards everything to the nginx gateway, which
+# serves the dashboard SPA and routes API prefixes to the three services.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy gateway:8000
+}
