@@ -1,0 +1,8 @@
+<clickhouse>
+    <!-- Production VM (4 GiB total, shared with ~10 other containers).
+         Caps ClickHouse well below the 2 GB dev limit in infra/clickhouse-config.xml. -->
+    <max_server_memory_usage>700000000</max_server_memory_usage>
+    <max_concurrent_queries>10</max_concurrent_queries>
+    <listen_host>0.0.0.0</listen_host>
+    <mark_cache_size>134217728</mark_cache_size>
+</clickhouse>

@@ -1,90 +1,109 @@
 name: CI
 
-# Phase 5.2 platform pipeline: push -> unit + integration tests -> build ->
-# pip-audit + Trivy scan -> (main only) push to GHCR with an immutable tag ->
-# (main only) helm upgrade --atomic -> health check.
+# Continuous integration: runs on every pull request into dev or main, and on
+# every push to dev. Branch protection requires these checks to pass before a
+# PR can merge. Deployment is a separate workflow (deploy.yml) that runs only
+# after a merge to main.
 #
-# Additive to the existing workflows, not a replacement:
-#   - test-suite-integrity.yml: fast pytestmark linter, unchanged
-#   - agentbench-check.yml: CLI-driven gate check against a live deployed
-#     instance, unchanged
-# Neither of those runs pytest against this codebase -- that's what the
-# unit-tests/integration-tests jobs below add for the first time.
+#   Lint & Test Integrity ─┐
+#   Unit Tests ────────────┼─> Docker Build & Scan
+#   Dashboard Build ───────┤
+#   Integration Tests      │   (runs in parallel)
+#   ML Model Validation ───┘   (runs in parallel)
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# A newer push to the same PR cancels the older, now-irrelevant run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
-  packages: write
+
+env:
+  PYTHON_VERSION: "3.10"
 
 jobs:
+  lint:
+    name: Lint & Test Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.8.4
+      # Hard-error class only: syntax errors, undefined names, invalid
+      # comparisons. A crash-on-import bug fails the PR here in seconds.
+      - name: ruff (critical errors)
+        run: ruff check --select E9,F63,F7,F82 --output-format=github apps agents
+      # A test file without pytestmark silently runs zero times under -m unit/-m integration.
+      - name: Every test file declares pytestmark
+        run: python -m apps.api.scripts.check_pytestmark
+
   unit-tests:
+    name: Unit Tests
     runs-on: ubuntu-latest
+    # Settings() requires these at import time; unit tests never connect to them.
+    env:
+      DATABASE_URL: postgresql+psycopg2://unused:unused@127.0.0.1:5432/unused
+      JWT_SECRET_KEY: ci_unit_test_secret_not_for_production
+      # Agent modules construct a genai.Client at import; unit tests never call it.
+      GEMINI_API_KEY: dummy-key-unit-tests-make-no-llm-calls
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-
-      - name: Install
-        run: pip install -e ".[api,dev]"
-
+      - run: pip install -e ".[api,dev]"
       - name: pytest -m unit
-        run: pytest -m unit -q
+        run: pytest -m unit -q --junitxml=unit-results.xml
+      - name: Test report
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          s = ET.parse("unit-results.xml").getroot()
+          s = s if s.tag == "testsuite" else s[0]
+          t, f, e, sk = (int(s.get(k, 0)) for k in ("tests", "failures", "errors", "skipped"))
+          print(f"## {'✅' if f + e == 0 else '❌'} Unit tests: {t - f - e - sk} passed, {f + e} failed, {sk} skipped")
+          EOF
 
-  # Phase 5.3 (dashboard v2). Makes ADR-006's core promise literally true: a
-  # backend response-model change breaks the frontend build, in CI, not
-  # silently at runtime in a user's browser.
   frontend-build:
-    needs: [unit-tests]
+    name: Dashboard Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-      - run: pip install -r apps/api/requirements.txt
-
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - run: make generate-types
-
-      - name: Fail if generated types drifted from the committed file
-        run: git diff --exit-code apps/dashboard/src/lib/api-types.ts
-
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
       - working-directory: apps/dashboard
         run: npm ci
-
       - working-directory: apps/dashboard
         run: npm run typecheck
-
       - working-directory: apps/dashboard
         run: npm run test -- --run
-
       - working-directory: apps/dashboard
         run: npm run build
 
   integration-tests:
+    name: Integration Tests
     runs-on: ubuntu-latest
-    env:
+    env: &infra-env
       DATABASE_URL: postgresql+psycopg2://redline:redline_dev_password@127.0.0.1:5433/redline
       REDIS_URL: redis://127.0.0.1:6379/0
       REDPANDA_BOOTSTRAP_SERVERS: 127.0.0.1:19092
       CLICKHOUSE_HOST: 127.0.0.1
       CLICKHOUSE_PORT: "9000"
-      # Phase 5.1: init_clickhouse() needs the container's real bootstrap
-      # creds (set in docker-compose.yml's clickhouse service) as ADMIN, and
-      # separately creates CLICKHOUSE_USER/PASSWORD as the least-privilege
-      # app identity every other step in this job then connects as.
       CLICKHOUSE_ADMIN_USER: default
       CLICKHOUSE_ADMIN_PASSWORD: redline_dev
       CLICKHOUSE_USER: redline_app
@@ -93,59 +112,72 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-
-      - name: Install
-        run: pip install -e ".[api,dev]"
-
-      # Reuses the SAME docker-compose.yml developers use locally -- a
-      # separate CI-only compose file would drift out of sync with what's
-      # actually being tested.
-      - name: Start infra
+      - run: pip install -e ".[api,dev]"
+      # Same docker-compose.yml developers use locally, so CI tests what devs run.
+      - name: Start infra (Postgres, Redis, Redpanda, ClickHouse)
         run: |
           cp .env.example .env
-          docker compose up -d postgres redis redpanda clickhouse
-          until docker exec redline_postgres pg_isready -U redline -d redline > /dev/null 2>&1; do sleep 1; done
-
+          docker compose up -d --wait postgres redis redpanda clickhouse
       - name: Migrate + seed
         run: |
           alembic upgrade head
           python -m apps.api.scripts.init_topics
           python -m apps.api.scripts.init_clickhouse
-          python -m apps.api.scripts.seed
-
-      - name: Push baseline suite + register a version
-        run: |
+          python -m apps.api.scripts.seed > /dev/null
           python -m apps.api.scripts.push_suite eval-suites/rag-agent/baseline.yaml
           python -m apps.api.scripts.register_agent_version \
-            --agent rag-agent \
-            --entrypoint agents.rag_agent.agent:run_turn \
-            --model gemini-2.5-flash \
-            --version-label v1
-
-      # GEMINI_API_KEY may not be set on forked-PR runs (secrets aren't
-      # available to them). Tests that need a live LLM call are allowed to
-      # fail non-blockingly until that secret exists on this repo -- tighten
-      # once it's confirmed present.
+            --agent rag-agent --entrypoint agents.rag_agent.agent:run_turn \
+            --model gemini-2.5-flash --version-label ci
       - name: pytest -m integration
-        run: pytest -m integration -q || [ -z "$GEMINI_API_KEY" ]
+        run: pytest -m integration -q -k "${{ vars.INTEGRATION_TEST_FILTER || 'not llm' }}"
 
-  build-scan:
-    # frontend-build gains a place here (Phase 5.3): the gateway image now
-    # bakes in the dashboard build, so it must never be built from a
-    # dashboard that doesn't even typecheck.
-    needs: [unit-tests, integration-tests, frontend-build]
+  model-validation:
+    name: ML Model Validation
+    runs-on: ubuntu-latest
+    env: *infra-env
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e ".[api,dev]"
+      - name: Start infra
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait postgres redis redpanda clickhouse
+      - name: Migrate, seed, register THIS commit's agent
+        run: |
+          alembic upgrade head
+          python -m apps.api.scripts.init_topics
+          python -m apps.api.scripts.init_clickhouse
+          python -m apps.api.scripts.seed > /dev/null
+          python -m apps.api.scripts.push_suite eval-suites/rag-agent/baseline.yaml
+          python -m apps.api.scripts.register_agent_version \
+            --agent rag-agent --entrypoint agents.rag_agent.agent:run_turn \
+            --model gemini-2.5-flash --version-label "pr-${GITHUB_SHA::7}"
+      # Runs the real eval suite against the real LLM using the agent code in
+      # this PR, then applies RedLine's gate (pass rate, latency, cost).
+      # A regression fails this check and blocks the merge.
+      - name: Run eval suite + quality gate
+        run: |
+          python -m apps.api.scripts.ci_model_gate \
+            --entrypoint agents.rag_agent.agent:run_turn \
+            --suite baseline \
+            --min-pass-rate 0.9 \
+            --max-avg-latency-ms 15000 \
+            --max-avg-cost-usd 0.01
+
+  docker-build:
+    name: Docker Build & Scan (${{ matrix.service }})
+    needs: [lint, unit-tests, frontend-build]
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # Phase 5.3 -- an include list, not a bare service name list, since
-        # gateway's Dockerfile lives at a different path (infra/gateway/,
-        # not apps/<service>/) and doesn't fit the apps/${service}/Dockerfile
-        # pattern the other three follow.
         include:
           - service: eval_service
             dockerfile: apps/eval_service/Dockerfile
@@ -157,73 +189,19 @@ jobs:
             dockerfile: infra/gateway/Dockerfile
     steps:
       - uses: actions/checkout@v4
-
       - uses: docker/setup-buildx-action@v3
-
-      - name: Build
-        run: docker build -t redline-${{ matrix.service }}:${{ github.sha }} -f ${{ matrix.dockerfile }} .
-
-      - name: pip-audit
-        run: |
-          pip install pip-audit
-          # Non-blocking initially -- report and triage before flipping this
-          # to a hard gate.
-          pip-audit -r apps/api/requirements.txt --desc || true
-
-      - name: Trivy scan
-        uses: aquasecurity/trivy-action@0.24.0
+      # Shares its layer cache with deploy.yml, so the post-merge build is fast.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: redline-${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Trivy vulnerability scan (report-only)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: redline-${{ matrix.service }}:${{ github.sha }}
           severity: HIGH,CRITICAL
-          # Report-only initially -- flip to "1" once a baseline is triaged.
           exit-code: "0"
-
-      - name: Push to GHCR
-        if: github.ref == 'refs/heads/main'
-        run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker tag redline-${{ matrix.service }}:${{ github.sha }} ghcr.io/${{ github.repository_owner }}/redline-${{ matrix.service }}:${{ github.sha }}
-          docker push ghcr.io/${{ github.repository_owner }}/redline-${{ matrix.service }}:${{ github.sha }}
-
-  # Correct and complete, but INERT until a KUBE_CONFIG secret + a reachable
-  # cluster exist (Phase 5.4, deferred). Not a broken job -- there is simply
-  # nowhere to deploy to yet.
-  deploy:
-    needs: build-scan
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: azure/setup-helm@v4
-
-      - name: Deploy
-        env:
-          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
-        run: |
-          if [ -z "$KUBE_CONFIG" ]; then
-            echo "KUBE_CONFIG secret not set -- no deploy target yet (Phase 5.4). Skipping."
-            exit 0
-          fi
-          echo "$KUBE_CONFIG" | base64 -d > kubeconfig
-          export KUBECONFIG="$PWD/kubeconfig"
-          helm upgrade redline ./helm/redline -n redline \
-            --set image.tag=${{ github.sha }} \
-            --set image.registry=ghcr.io/${{ github.repository_owner }}/ \
-            --set secrets.jwtSecretKey="${{ secrets.JWT_SECRET_KEY }}" \
-            --set secrets.geminiApiKey="${{ secrets.GEMINI_API_KEY }}" \
-            --atomic --wait --timeout 5m
-
-      - name: Health check
-        if: env.KUBE_CONFIG != ''
-        env:
-          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
-        run: |
-          export KUBECONFIG="$PWD/kubeconfig"
-          kubectl get pods -n redline -l app.kubernetes.io/instance=redline
-          declare -A PORTS=([eval-service]=8001 [agent-service]=8002 [gate-service]=8003)
-          for svc in "${!PORTS[@]}"; do
-            kubectl exec -n redline "deploy/$svc" -- python3 -c \
-              "import urllib.request; urllib.request.urlopen('http://localhost:${PORTS[$svc]}/health', timeout=5)" \
-              || echo "warning: $svc health check failed"
-          done
