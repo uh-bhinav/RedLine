@@ -31,6 +31,11 @@ class DepGraph:
     reverse: dict = field(default_factory=dict)  # node -> set(importers)
     unresolved: list = field(default_factory=list)  # BrokenImport candidates
     parse_errors: int = 0
+    # package __init__ -> importers whose names it re-exported from elsewhere.
+    # Only used when the __init__ itself changed: editing a re-export affects
+    # those importers, but changes *behind* the re-export must not fan out
+    # through the package hub.
+    passthrough: dict = field(default_factory=dict)
 
     def add_edge(self, src: str, dst: str) -> None:
         if src == dst:
@@ -53,7 +58,10 @@ class DepGraph:
             node, depth = queue.popleft()
             if max_depth is not None and depth >= max_depth:
                 continue
-            for importer in sorted(self.reverse.get(node, ())):
+            importers = set(self.reverse.get(node, ()))
+            if depth == 0:
+                importers |= self.passthrough.get(node, set())
+            for importer in sorted(importers):
                 if importer in visited:
                     continue
                 visited.add(importer)
@@ -171,7 +179,11 @@ def build_graph(sources: dict, all_paths: set, tsconfigs: dict, parse_cache: dic
             for imp in imports:
                 pairs, internal = py.resolve_names(path, imp)
                 for name, target in pairs:
-                    target = _follow(reexports, target, name) if target.endswith("__init__.py") else target
+                    if target.endswith("__init__.py"):
+                        followed = _follow(reexports, target, name)
+                        if followed != target and target in graph.nodes and path != target:
+                            graph.passthrough.setdefault(target, set()).add(path)
+                        target = followed
                     if target in graph.nodes:
                         graph.add_edge(path, target)
                 if not pairs and internal:

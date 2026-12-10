@@ -124,6 +124,10 @@ def test_reexported_symbol_resolves_to_defining_module_not_package_hub():
     assert g.forward["user2.py"] == {"flaskish/__init__.py"}  # plain module import still hits __init__
     assert "user.py" not in g.dependents(["flaskish/helpers.py"])
     assert "user2.py" in g.dependents(["flaskish/helpers.py"])
+    # editing the package __init__ (its re-exports) does affect importers that go through it ...
+    assert g.dependents(["flaskish/__init__.py"])["user.py"] == (1, "flaskish/__init__.py")
+    # ... but a change behind the re-export never fans out via the hub
+    assert set(g.dependents(["flaskish/app.py"])) == {"user.py", "flaskish/__init__.py", "user2.py"}  # user2 imports the package itself
 
 
 def test_from_import_mixing_submodule_and_symbol_keeps_both():
