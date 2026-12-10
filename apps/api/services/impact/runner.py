@@ -73,7 +73,7 @@ def run_analysis(analysis_id: uuid.UUID) -> None:
         analysis.risk_score = report["risk"]["score"]
         analysis.risk_level = report["risk"]["level"]
         analysis.files_changed = summary["files_changed"]
-        analysis.affected_files = summary["affected_files"]
+        analysis.affected_files = summary["production_affected"]
         analysis.missing_cochanges = summary["missing_cochanges"]
         if analysis.mode == "range" and not analysis.author and summary["authors"]:
             analysis.author = ", ".join(summary["authors"][:3])

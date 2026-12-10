@@ -169,14 +169,14 @@ def analyze(repo: GitRepo, base_ref: str, head_ref: str, *, authors: dict | None
             if still:
                 deleted_with_dependents.append({"path": gone, "dependents": still[:10]})
 
-    graph_nodes = [{"id": p, "depth": 0, "changed": True, "is_test": is_test_file(p), "language": language_of(p)}
-                   for p in starts]
+    graph_nodes = [{"id": p, "depth": 0, "via": None, "changed": True, "is_test": is_test_file(p),
+                    "language": language_of(p)} for p in starts]
     for a in affected:
         if len(graph_nodes) >= GRAPH_NODE_LIMIT:
             break
         if a["depth"] <= 3:
-            graph_nodes.append({"id": a["path"], "depth": a["depth"], "changed": False, "is_test": a["is_test"],
-                                "language": language_of(a["path"])})
+            graph_nodes.append({"id": a["path"], "depth": a["depth"], "via": a["via"], "changed": False,
+                                "is_test": a["is_test"], "language": language_of(a["path"])})
     node_ids = {n["id"] for n in graph_nodes}
     graph_edges = sorted(
         ({"source": s, "target": t} for s in node_ids for t in head_graph.forward.get(s, ()) if t in node_ids),

@@ -7,6 +7,8 @@ import { AuthProvider } from "@/context/AuthContext";
 import { queryClient } from "@/lib/queryClient";
 import { AgentDetailPage } from "@/pages/AgentDetailPage";
 import { AgentsListPage } from "@/pages/AgentsListPage";
+import { BlastRadiusPage } from "@/pages/BlastRadiusPage";
+import { BlastRadiusReportPage } from "@/pages/BlastRadiusReportPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DiffsListPage } from "@/pages/DiffsListPage";
 import { DiffViewerPage } from "@/pages/DiffViewerPage";
@@ -52,9 +54,10 @@ export function App() {
                 SPA page routes MUST NOT start with a backend API prefix:
                 nginx (infra/gateway.nginx.conf) and the Vite dev proxy send ANY
                 path starting with /agents, /dashboard, /auth, /eval-runs,
-                /eval-suites, /diff-runs, /load-runs, /mining or /ci to the API,
+                /eval-suites, /diff-runs, /load-runs, /mining, /impact or /ci to the API,
                 so a browser refresh there would hit the API instead of the SPA.
-                Hence /agent (singular), /diffs, /runs, /load-tests, /load-run.
+                Hence /agent (singular), /diffs, /runs, /load-tests, /load-run,
+                /blast-radius.
               */}
               <Route path="/" element={<DashboardPage />} />
               <Route path="/agent" element={<AgentsListPage />} />
@@ -66,6 +69,8 @@ export function App() {
               <Route path="/diffs/:diffId" element={<DiffViewerPage />} />
               <Route path="/load-tests" element={<LoadTestsListPage />} />
               <Route path="/load-run/:loadRunId" element={<LoadTestReportPage />} />
+              <Route path="/blast-radius" element={<BlastRadiusPage />} />
+              <Route path="/blast-radius/:analysisId" element={<BlastRadiusReportPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
