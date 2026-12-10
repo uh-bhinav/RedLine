@@ -137,7 +137,12 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
     start = time.monotonic()
     history: list[dict] = session_state.setdefault("history", [])
 
-    relevant_chunks, embed_tokens = _retrieve(user_message)
+    # A follow-up ("does that apply to international orders too?") is
+    # ambiguous on its own: retrieving with it alone can pull the wrong section
+    # (e.g. Order Tracking), and the model then honestly answers "I don't know".
+    # Anchor the retrieval query on the previous user turn.
+    retrieval_query = f"{history[-1]['user']}\n{user_message}" if history else user_message
+    relevant_chunks, embed_tokens = _retrieve(retrieval_query)
     retrieval_result = [f"{c['source']}#{c['heading']}" for c in relevant_chunks]
 
     if not relevant_chunks:
@@ -158,8 +163,12 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
             "user's question using ONLY the context below. If the context does not "
             "contain the answer, say you don't know -- never guess or make up policy "
             "details. For a follow-up question, use the conversation so far to work "
-            "out what the user is referring to, answer every part the context covers, "
-            "and never ask the user to repeat or clarify what they already said.\n\n"
+            "out what the user is referring to: words like 'that' or 'it' mean the "
+            "topic of their previous question as a whole. Answer the follow-up "
+            "directly with the specific facts from the context (e.g. for 'does that "
+            "apply to X too?', state what the policy is for X), answer every part the "
+            "context covers, do not discuss what the user might have meant, and never "
+            "ask the user to repeat or clarify what they already said.\n\n"
             f"Context:\n{context_text}\n\n"
             f"{('Conversation so far:' + chr(10) + history_text + chr(10) + chr(10)) if history_text else ''}"
             f"User question: {user_message}"
@@ -191,7 +200,7 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
         tool_calls=[
             ToolCall(
                 name="retrieve_documents",
-                arguments={"query": user_message},
+                arguments={"query": retrieval_query},
                 result=retrieval_result,
                 latency_ms=latency_ms,
             )
