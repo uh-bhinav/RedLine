@@ -61,6 +61,8 @@ profiles:
     embedding_model: gemini-embedding-001
     rpm: 15            # reported free-tier RPM for the flash-lite tier
     daily_limit: 250   # reported free-tier RPD for the flash-lite tier -- reconfirm via AI Studio
+    thinking:          # 3.x flash-lite rejects thinking_budget=0 (400 INVALID_ARGUMENT)
+      thinking_level: minimal
     max_tokens: 1024
 
   # Higher reasoning capability -- slower, more expensive
@@ -84,6 +86,8 @@ profiles:
                        # truth yet for this specific model, carried forward as before
     daily_limit: 250   # reported figures ranged 250-1000 RPD -- kept conservative,
                        # reconfirm via AI Studio
+    thinking:
+      thinking_level: minimal
     max_tokens: 512
 
 # Default profile used when an agent doesn't declare one

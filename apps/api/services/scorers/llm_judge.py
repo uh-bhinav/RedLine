@@ -88,7 +88,7 @@ class LLMJudgeScorer:
                 response_mime_type="application/json",
                 response_schema=JudgeVerdict,
                 temperature=0.0,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                thinking_config=types.ThinkingConfig(**_JUDGE_PROFILE.thinking_kwargs()),
             ),
         )
         verdict: JudgeVerdict = response.parsed
