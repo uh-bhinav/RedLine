@@ -54,21 +54,33 @@ profiles:
   # Default development profile -- fast, cheap, good enough for eval suites
   standard:
     provider: gemini
-    chat_model: gemini-2.5-flash    # was gemini-2.0-flash (shut down)
+    chat_model: gemini-3.5-flash-lite    # was gemini-2.5-flash, whose free tier is
+                                          # only 20 requests/day (confirmed, see header):
+                                          # a handful of CI runs plus a live demo exhausts
+                                          # it. Verified working on the current key 2026-12-10.
     embedding_model: gemini-embedding-001
-    rpm: 10            # reported free-tier RPM for gemini-2.5-flash
-    daily_limit: 20    # CONFIRMED 2026-07-29 via a real 429's quota metering (see header)
+    rpm: 15            # reported free-tier RPM for the flash-lite tier
+    daily_limit: 250   # reported free-tier RPD for the flash-lite tier -- reconfirm via AI Studio
+    thinking:          # 3.x flash-lite rejects thinking_budget=0 (400 INVALID_ARGUMENT)
+      thinking_level: minimal
     max_tokens: 1024
 
   # Higher reasoning capability -- slower, more expensive
   high_reasoning:
     provider: gemini
-    chat_model: gemini-3.5-flash    # was gemini-2.5-flash (now the "standard" tier)
+    chat_model: gemini-3.5-flash-lite    # was gemini-3.5-flash -- served as
+                                          # gemini-3.6-flash, whose free tier is 20
+                                          # requests/day (real 429, 2026-12-10). This
+                                          # profile backs the LLM judge in every CI run,
+                                          # so it ran dry within hours. Flash-lite has
+                                          # far more headroom; thinking_level "low" keeps
+                                          # a little more reasoning than "standard".
     embedding_model: gemini-embedding-001
-    rpm: 5             # no published free-tier RPM found for gemini-3.5-flash --
-                       # carried forward from the prior gemini-2.5-flash estimate
-    daily_limit: 100   # same caveat -- reconfirm via AI Studio
+    rpm: 15
+    daily_limit: 250   # reported flash-lite free tier -- reconfirm via AI Studio
     max_tokens: 2048
+    thinking:
+      thinking_level: low
 
   # Minimal cost -- for CI runs where we just need a signal
   cheap:
@@ -81,6 +93,8 @@ profiles:
                        # truth yet for this specific model, carried forward as before
     daily_limit: 250   # reported figures ranged 250-1000 RPD -- kept conservative,
                        # reconfirm via AI Studio
+    thinking:
+      thinking_level: minimal
     max_tokens: 512
 
 # Default profile used when an agent doesn't declare one

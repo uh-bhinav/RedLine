@@ -32,6 +32,15 @@ class ModelProfile:
     rpm: int            # requests-per-minute limit for the rate limiter
     max_tokens: int
     daily_limit: int | None = None  # requests-per-day ceiling (Phase 3 Section 3)
+    # Model-specific thinking knob, passed straight to genai's ThinkingConfig.
+    # Gemini 2.5 models take thinking_budget (0 = off); Gemini 3.x flash-lite
+    # rejects thinking_budget=0 with 400 INVALID_ARGUMENT and wants thinking_level.
+    # Living here keeps a model swap a YAML-only change (architecture rule 6).
+    thinking: dict | None = None
+
+    def thinking_kwargs(self) -> dict:
+        """Kwargs for google.genai.types.ThinkingConfig. Defaults to thinking off."""
+        return dict(self.thinking) if self.thinking else {"thinking_budget": 0}
 
 
 @lru_cache(maxsize=None)
@@ -65,6 +74,7 @@ def get_profile(name: str | None = None) -> ModelProfile:
         # Optional so a profile file written before Phase 3 still loads. A profile
         # with no daily_limit is treated as having no daily ceiling.
         daily_limit=raw.get("daily_limit"),
+        thinking=raw.get("thinking"),
     )
 
 

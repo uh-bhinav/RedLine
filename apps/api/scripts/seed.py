@@ -5,6 +5,7 @@ Run from the repo root:
     python -m apps.api.scripts.seed
 """
 import hashlib
+import os
 import secrets
 
 from passlib.context import CryptContext
@@ -16,7 +17,8 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 DEFAULT_TENANT_NAME = "Default Tenant"
 DEFAULT_ADMIN_EMAIL = "admin@redline.local"
-DEFAULT_ADMIN_PASSWORD = "ChangeMe123!"
+# Overridable so a public deployment never runs with the documented dev password.
+DEFAULT_ADMIN_PASSWORD = os.environ.get("SEED_ADMIN_PASSWORD") or "ChangeMe123!"
 
 
 def hash_api_key(raw_key: str) -> str:
