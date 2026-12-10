@@ -34,7 +34,7 @@ for pair in \
   python -m apps.api.scripts.register_agent_version \
     --agent "${name}" \
     --entrypoint "agents.${module}.agent:run_turn" \
-    --model gemini-2.5-flash \
+    --model gemini-3.5-flash-lite \
     --version-label "${LABEL}" \
     || echo "warning: could not register ${name} (non-fatal)"
 done

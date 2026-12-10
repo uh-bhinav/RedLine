@@ -131,7 +131,7 @@ jobs:
           python -m apps.api.scripts.push_suite eval-suites/rag-agent/baseline.yaml
           python -m apps.api.scripts.register_agent_version \
             --agent rag-agent --entrypoint agents.rag_agent.agent:run_turn \
-            --model gemini-2.5-flash --version-label ci
+            --model gemini-3.5-flash-lite --version-label ci
       - name: pytest -m integration
         run: pytest -m integration -q -k "${{ vars.INTEGRATION_TEST_FILTER || 'not llm' }}"
 
@@ -159,7 +159,7 @@ jobs:
           python -m apps.api.scripts.push_suite eval-suites/rag-agent/baseline.yaml
           python -m apps.api.scripts.register_agent_version \
             --agent rag-agent --entrypoint agents.rag_agent.agent:run_turn \
-            --model gemini-2.5-flash --version-label "pr-${GITHUB_SHA::7}"
+            --model gemini-3.5-flash-lite --version-label "pr-${GITHUB_SHA::7}"
       # Runs the real eval suite against the real LLM using the agent code in
       # this PR, then applies RedLine's gate (pass rate, latency, cost).
       # A regression fails this check and blocks the merge.

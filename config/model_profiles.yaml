@@ -54,10 +54,13 @@ profiles:
   # Default development profile -- fast, cheap, good enough for eval suites
   standard:
     provider: gemini
-    chat_model: gemini-2.5-flash    # was gemini-2.0-flash (shut down)
+    chat_model: gemini-3.5-flash-lite    # was gemini-2.5-flash, whose free tier is
+                                          # only 20 requests/day (confirmed, see header):
+                                          # a handful of CI runs plus a live demo exhausts
+                                          # it. Verified working on the current key 2026-12-10.
     embedding_model: gemini-embedding-001
-    rpm: 10            # reported free-tier RPM for gemini-2.5-flash
-    daily_limit: 20    # CONFIRMED 2026-07-29 via a real 429's quota metering (see header)
+    rpm: 15            # reported free-tier RPM for the flash-lite tier
+    daily_limit: 250   # reported free-tier RPD for the flash-lite tier -- reconfirm via AI Studio
     max_tokens: 1024
 
   # Higher reasoning capability -- slower, more expensive
