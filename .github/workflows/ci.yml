@@ -168,8 +168,8 @@ jobs:
           python -m apps.api.scripts.ci_model_gate \
             --entrypoint agents.rag_agent.agent:run_turn \
             --suite baseline \
-            --min-pass-rate 0.66 \
-            --max-avg-latency-ms 30000 \
+            --min-pass-rate 0.9 \
+            --max-avg-latency-ms 15000 \
             --max-avg-cost-usd 0.01
 
   docker-build:

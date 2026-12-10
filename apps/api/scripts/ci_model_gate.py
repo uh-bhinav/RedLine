@@ -11,7 +11,7 @@ pushed, and agent version registered.
 Usage:
     python -m apps.api.scripts.ci_model_gate \
         --entrypoint agents.rag_agent.agent:run_turn --suite baseline \
-        --min-pass-rate 0.66 --max-avg-latency-ms 20000 --max-avg-cost-usd 0.01
+        --min-pass-rate 0.9 --max-avg-latency-ms 15000 --max-avg-cost-usd 0.01
 
 Writes a markdown report to $GITHUB_STEP_SUMMARY when that variable is set.
 """
@@ -50,8 +50,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--entrypoint", required=True)
     parser.add_argument("--suite", default="baseline")
-    parser.add_argument("--min-pass-rate", type=float, default=0.66)
-    parser.add_argument("--max-avg-latency-ms", type=int, default=20000)
+    parser.add_argument("--min-pass-rate", type=float, default=0.9)
+    parser.add_argument("--max-avg-latency-ms", type=int, default=15000)
     parser.add_argument("--max-avg-cost-usd", type=float, default=0.01)
     args = parser.parse_args()
 
