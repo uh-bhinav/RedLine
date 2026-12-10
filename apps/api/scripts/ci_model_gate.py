@@ -30,6 +30,14 @@ from apps.api.services import eval_engine
 from apps.api.services.gate_engine import _compute_gate_result
 
 
+MAX_ATTEMPTS = 3
+TRANSIENT_MARKERS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "overloaded", "high demand")
+
+
+def _is_transient(error: str) -> bool:
+    return any(marker in error for marker in TRANSIENT_MARKERS)
+
+
 def _write_summary(markdown: str) -> None:
     print(markdown)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -68,33 +76,41 @@ def main() -> int:
             )
             return 1
 
-        eval_run = EvalRun(
-            tenant_id=tenant.id,
-            agent_version_id=version.id,
-            suite_id=suite.id,
-            status="pending",
-            triggered_by="ci",
-        )
-        db.add(eval_run)
-        db.commit()
-        db.refresh(eval_run)
-
+        # Provider-side transient errors (503 "high demand", 429 rate limit) say
+        # nothing about the agent's quality, so they're retried instead of
+        # failing the PR. Anything else, including a genuinely bad answer, isn't.
         started = time.monotonic()
-        try:
-            # Same synchronous code path the eval worker runs.
-            eval_engine.run_eval(eval_run.id)
-        except Exception as exc:
-            _write_summary(f"## ❌ ML Model Gate: eval crashed\n`{type(exc).__name__}: {exc}`")
+        eval_run = None
+        last_error = ""
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            eval_run = EvalRun(
+                tenant_id=tenant.id,
+                agent_version_id=version.id,
+                suite_id=suite.id,
+                status="pending",
+                triggered_by="ci",
+            )
+            db.add(eval_run)
+            db.commit()
+            db.refresh(eval_run)
+            try:
+                # Same synchronous code path the eval worker runs.
+                eval_engine.run_eval(eval_run.id)
+                db.expire(eval_run)
+                db.refresh(eval_run)
+                last_error = eval_run.error or ""
+            except Exception as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+            if eval_run.status == "completed":
+                break
+            if attempt < MAX_ATTEMPTS and _is_transient(last_error):
+                wait = 30 * attempt
+                print(f"attempt {attempt} hit a transient LLM provider error, retrying in {wait}s: {last_error[:200]}")
+                time.sleep(wait)
+                continue
+            _write_summary(f"## ❌ ML Model Gate: eval did not complete\n`{last_error or 'no error recorded'}`")
             return 1
         elapsed = time.monotonic() - started
-
-        db.expire(eval_run)
-        db.refresh(eval_run)
-        if eval_run.status != "completed":
-            _write_summary(
-                f"## ❌ ML Model Gate: run {eval_run.status}\n`{eval_run.error or 'no error recorded'}`"
-            )
-            return 1
 
         results = db.execute(
             select(EvalCaseResult, EvalCase.case_key)
