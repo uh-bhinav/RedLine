@@ -1,7 +1,6 @@
 name: CI
 
-# Continuous integration: runs on every pull request into dev or main, and on
-# every push to dev. Branch protection requires these checks to pass before a
+# Continuous integration: runs on every pull request into dev or main. Branch protection requires these checks to pass before a
 # PR can merge. Deployment is a separate workflow (deploy.yml) that runs only
 # after a merge to main.
 #
@@ -14,8 +13,9 @@ name: CI
 on:
   pull_request:
     branches: [main, dev]
-  push:
-    branches: [dev]
+  # No push trigger: the PR run already tests the exact merge result, and a
+  # second simultaneous run doubled LLM/embedding calls into the free-tier
+  # per-minute quota (429s on 2026-12-10).
   workflow_dispatch:
 
 # A newer push to the same PR cancels the older, now-irrelevant run.
