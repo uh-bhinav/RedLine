@@ -113,7 +113,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-    mem_limit: 900m
+    mem_limit: 1800m
 
   tempo:
     image: grafana/tempo:2.5.0

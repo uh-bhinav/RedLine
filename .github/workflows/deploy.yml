@@ -123,6 +123,7 @@ jobs:
           ssh vm 'cd ~/redline && tar xzf stack.tgz && rm stack.tgz'
 
       - name: Roll out
+        id: rollout
         run: |
           ssh vm "GHCR_TOKEN='${{ secrets.GITHUB_TOKEN }}' GHCR_USER='${{ github.actor }}' bash -s" <<'EOF'
           set -euo pipefail
@@ -160,7 +161,9 @@ jobs:
           exit 1
 
       - name: Roll back on failure
-        if: failure() && steps.health.outcome == 'failure'
+        # Covers a failed rollout (e.g. a dependency unhealthy mid-`up`) as well
+        # as a failed health check.
+        if: failure() && (steps.rollout.outcome == 'failure' || steps.health.outcome == 'failure')
         run: |
           ssh vm "GHCR_TOKEN='${{ secrets.GITHUB_TOKEN }}' GHCR_USER='${{ github.actor }}' bash -s" <<'EOF'
           set -euo pipefail
