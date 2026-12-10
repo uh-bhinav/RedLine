@@ -179,6 +179,26 @@ services:
     command: ["python", "-m", "apps.api.workers.load_worker"]
     mem_limit: 256m
 
+  # Blast Radius: API + worker share one image (the only one with git).
+  impact_service:
+    <<: *app
+    image: ${IMAGE_REGISTRY}/redline-impact_service:${IMAGE_TAG}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8004/health\", timeout=3)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 384m
+
+  impact_worker:
+    <<: *app
+    image: ${IMAGE_REGISTRY}/redline-impact_service:${IMAGE_TAG}
+    command: ["python", "-m", "apps.api.workers.impact_worker"]
+    volumes:
+      - impact_repos:/var/lib/redline/impact-repos
+    mem_limit: 768m
+
   gateway:
     image: ${IMAGE_REGISTRY}/redline-gateway:${IMAGE_TAG}
     restart: unless-stopped
@@ -188,6 +208,8 @@ services:
       agent_service:
         condition: service_healthy
       gate_service:
+        condition: service_healthy
+      impact_service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/health || exit 1"]
@@ -218,5 +240,6 @@ volumes:
   redpanda_data:
   ch_data:
   tempo_data:
+  impact_repos:
   caddy_data:
   caddy_config:

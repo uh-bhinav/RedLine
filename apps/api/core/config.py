@@ -36,6 +36,15 @@ class Settings(BaseSettings):
     # profile). See redpanda_queue.py's _KNOWN_TOPICS for why this matters.
     topic_load_requested: str = "load.requested"
 
+    # Blast Radius (change-impact analysis) -- its own topic and worker pool:
+    # its resource profile (git clone/fetch + CPU-bound parsing of a whole
+    # repository) is unlike eval or load jobs.
+    topic_impact_requested: str = "impact.requested"
+    # Bare git mirrors of analysed repositories (a volume in production).
+    impact_repo_cache_dir: str = "/tmp/redline-impact-repos"
+    # Concurrent pending/running analyses allowed per tenant.
+    impact_max_active_per_tenant: int = 5
+
     # Phase 5.1 -- dead-letter queue. A job is republished with an incremented
     # retry_count on failure; once retry_count exceeds this, it's published to
     # <topic>.dead-letter instead of being retried again.

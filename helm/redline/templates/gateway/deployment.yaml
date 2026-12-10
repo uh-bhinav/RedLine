@@ -10,6 +10,7 @@ data:
     upstream eval_service  { server eval-service:{{ .Values.evalService.port }}; }
     upstream agent_service { server agent-service:{{ .Values.agentService.port }}; }
     upstream gate_service  { server gate-service:{{ .Values.gateService.port }}; }
+    upstream impact_service { server impact-service:{{ .Values.impactService.port }}; }
 
     server {
         listen {{ .Values.gateway.port }};
@@ -33,6 +34,7 @@ data:
         location /agents     { proxy_pass http://agent_service; }
         location /eval-suites { proxy_pass http://agent_service; }
         location /dashboard  { proxy_pass http://gate_service;  }
+        location /impact     { proxy_pass http://impact_service; }
 
         location /health {
             add_header Content-Type application/json;

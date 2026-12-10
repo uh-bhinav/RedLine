@@ -39,6 +39,8 @@ jobs:
             dockerfile: apps/agent_service/Dockerfile
           - service: gate_service
             dockerfile: apps/gate_service/Dockerfile
+          - service: impact_service
+            dockerfile: apps/impact_service/Dockerfile
           - service: gateway
             dockerfile: infra/gateway/Dockerfile
     steps:

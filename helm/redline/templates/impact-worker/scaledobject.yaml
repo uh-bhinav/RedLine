@@ -1,0 +1,28 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: impact-worker-scaledobject
+  namespace: redline
+  labels:
+    {{- include "redline.labels" . | nindent 4 }}
+  annotations:
+    redline.io/scaling-rationale: >
+      Blast Radius analyses are short (seconds) once a repository is mirrored,
+      bursty (a CI push storm), and CPU-bound. Scale to zero when idle, out on
+      impact.requested lag.
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: impact-worker
+  minReplicaCount: {{ .Values.impactWorker.minReplicas }}
+  maxReplicaCount: {{ .Values.impactWorker.maxReplicas }}
+  cooldownPeriod: 120
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.infra.redpandaBootstrapServers | quote }}
+        consumerGroup: impact-worker
+        topic: impact.requested
+        lagThreshold: {{ .Values.impactWorker.lagThreshold | quote }}
+        offsetResetPolicy: earliest

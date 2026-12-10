@@ -52,6 +52,7 @@ _settings = get_settings()
 _KNOWN_TOPICS: dict[str, str] = {
     "eval.requested": _settings.topic_eval_requested,
     "load.requested": _settings.topic_load_requested,
+    "impact.requested": _settings.topic_impact_requested,
 }
 
 

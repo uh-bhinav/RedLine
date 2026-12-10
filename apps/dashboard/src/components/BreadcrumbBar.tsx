@@ -56,6 +56,11 @@ export function BreadcrumbBar() {
     items = [{ label: "Load Tests" }];
   } else if (seg[0] === "load-run") {
     items = [{ label: "Load Tests", to: "/load-tests" }, { label: shortId(id) }];
+  } else if (seg[0] === "blast-radius" && !id) {
+    items = [{ label: "Blast Radius" }];
+  } else if (seg[0] === "blast-radius") {
+    const title = qc.getQueryData<{ title: string | null }>(["impact", "analysis", id])?.title;
+    items = [{ label: "Blast Radius", to: "/blast-radius" }, { label: title ?? shortId(id) }];
   } else if (seg[0] === "settings") {
     items = [{ label: "Settings" }];
   }
