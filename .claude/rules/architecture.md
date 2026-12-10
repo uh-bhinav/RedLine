@@ -6,7 +6,7 @@ These are **rules**, not guidelines. Any code that violates these rules is incor
 
 ## Rule 1: The Eval Engine Is Synchronous
 
-The eval engine (`apps/api/services/eval_engine.py`), all scorers (`services/scorers/`), the gate engine (`services/gate_engine.py`), and both workers (`workers/eval_worker.py`, `workers/eval_worker_v2.py`) are **synchronous Python**.
+The eval engine (`apps/api/services/eval_engine.py`), all scorers (`services/scorers/`), the gate engine (`services/gate_engine.py`), the Blast Radius engine (`services/impact/`), and all workers (`workers/eval_worker.py`, `workers/eval_worker_v2.py`, `workers/load_worker.py`, `workers/impact_worker.py`) are **synchronous Python**.
 
 **Never:**
 - Add `async def` to `run_eval()`, `score()`, `_compute_gate_result()`, or `evaluate()`
@@ -56,6 +56,7 @@ Both `PostgresJobQueue` and `RedpandaJobQueue` implement these methods with thes
 | `/agents` | agent_service | 8002 |
 | `/eval-suites` | agent_service | 8002 |
 | `/dashboard` | gate_service | 8003 |
+| `/impact` | impact_service (Blast Radius) | 8004 |
 
 **Never** add a `/ci` or `/eval-runs` route to `agent_service`. **Never** add a `/dashboard` route to `eval_service`.
 

@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   Bot,
   GitCompare,
+  Radar,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -42,6 +43,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; match: (p: string) => 
   { to: "/runs", label: "Eval Runs", icon: PlayCircle, match: (p) => p.startsWith("/runs") },
   { to: "/load-tests", label: "Load Tests", icon: Zap, match: (p) => p.startsWith("/load-") },
   { to: "/diffs", label: "Diffs", icon: GitCompare, match: (p) => p.startsWith("/diffs") },
+  { to: "/blast-radius", label: "Blast Radius", icon: Radar, match: (p) => p.startsWith("/blast-radius") },
 ];
 
 const COLLAPSE_KEY = "rl_sidebar_collapsed";

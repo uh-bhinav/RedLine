@@ -37,6 +37,8 @@ for what's built versus what's next.
 4. **Agent Chaos Engineering** — Fault injection (timeouts, malformed responses, wrong data) to test resilience
 5. **Agent Load Testing** — Concurrent user simulation with p50/p95/p99 latency and cost-per-hour metrics
 
+**Blast Radius: a second, standalone product.** Change-impact and deployment-risk analysis for any GitHub pull request. It covers the dependency blast radius, likely-forgotten files mined from co-change history, test impact selection, hotspots and ownership, and an explained 0–100 risk score. It's deterministic, with no LLM. It has its own service (`impact_service`, `/impact`), worker, dashboard pages, CLI (`agentbench impact`) and an advisory CI comment on every PR. See [`docs/blast-radius/README.md`](docs/blast-radius/README.md).
+
 See [`DEPLOYMENT_AND_DEMO_GUIDE.md`](DEPLOYMENT_AND_DEMO_GUIDE.md) for complete setup instructions and demos of all 5 features.
 
 ---

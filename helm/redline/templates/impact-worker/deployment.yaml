@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: impact-worker
+  namespace: redline
+  labels:
+    {{- include "redline.labels" . | nindent 4 }}
+    app.kubernetes.io/component: impact-worker
+spec:
+  # replicas NOT set here -- KEDA's ScaledObject owns replica count
+  # (architecture rule 10).
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: impact-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: impact-worker
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: impact-worker
+          # Same image as impact-service (the one that ships git); only the entrypoint differs.
+          image: "{{ .Values.image.registry }}redline-impact_service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "apps.api.workers.impact_worker"]
+          env:
+            {{- include "redline.commonEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: repo-cache
+              mountPath: /var/lib/redline/impact-repos
+          resources:
+            {{- toYaml .Values.impactWorker.resources | nindent 12 }}
+      volumes:
+        # Mirrors are a cache: per-pod ephemeral storage, rebuilt on demand.
+        - name: repo-cache
+          emptyDir:
+            sizeLimit: {{ .Values.impactWorker.cacheSize }}

@@ -9,6 +9,7 @@ name: CI
 #   Dashboard Build ───────┤
 #   Integration Tests      │   (runs in parallel)
 #   ML Model Validation ───┘   (runs in parallel)
+#   Blast Radius               (advisory: change-impact report as a PR comment)
 
 on:
   pull_request:
@@ -30,6 +31,57 @@ env:
   PYTHON_VERSION: "3.10"
 
 jobs:
+  # Blast Radius: RedLine's own change-impact analyzer, run on the PR itself.
+  # Advisory by design (not a required check): it posts/updates one PR comment
+  # with the risk score, likely-forgotten files and the tests that matter.
+  # Stdlib-only engine -> no dependency install; full history for co-change mining.
+  blast-radius:
+    name: Blast Radius
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Analyse this change
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python -m apps.api.scripts.blast_radius \
+            --base "origin/${BASE_REF}" --head HEAD \
+            --title "${PR_TITLE}" \
+            --markdown blast-radius.md --json blast-radius.json --step-summary
+      - name: Post or update the PR comment
+        # Fork PRs get a read-only token; the step summary above still has the report.
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
+                 --jq '.[] | select(.body | startswith("<!-- redline-blast-radius -->")) | .id' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" -F body=@blast-radius.md > /dev/null
+            echo "updated comment ${id}"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body=@blast-radius.md > /dev/null
+            echo "posted new comment"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blast-radius-report
+          path: blast-radius.json
+          if-no-files-found: ignore
+
   lint:
     name: Lint & Test Integrity
     runs-on: ubuntu-latest
@@ -190,6 +242,8 @@ jobs:
             dockerfile: apps/agent_service/Dockerfile
           - service: gate_service
             dockerfile: apps/gate_service/Dockerfile
+          - service: impact_service
+            dockerfile: apps/impact_service/Dockerfile
           - service: gateway
             dockerfile: infra/gateway/Dockerfile
     steps:

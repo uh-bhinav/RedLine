@@ -33,6 +33,7 @@ const PROXIED_PREFIXES = [
   "/load-runs",
   "/mining",
   "/ci",
+  "/impact",
 ];
 
 export default defineConfig({
