@@ -132,8 +132,13 @@ jobs:
           python -m apps.api.scripts.register_agent_version \
             --agent rag-agent --entrypoint agents.rag_agent.agent:run_turn \
             --model gemini-3.5-flash-lite --version-label ci
+      # Free-tier Gemini budget: the mining and diff engines embed whole batches
+      # of transcripts per test and alone exhausted the 1000/day embedding quota
+      # (2026-12-10). They cover analytics features, not the release gate; the
+      # ML Model Validation job still exercises real LLM + embedding calls.
+      # Override with the INTEGRATION_TEST_FILTER repo variable on a paid tier.
       - name: pytest -m integration
-        run: pytest -m integration -q -k "${{ vars.INTEGRATION_TEST_FILTER || 'not llm' }}"
+        run: pytest -m integration -q -k "${{ vars.INTEGRATION_TEST_FILTER || 'not llm and not mining and not diff_engine' }}"
 
   model-validation:
     name: ML Model Validation
