@@ -137,7 +137,10 @@ jobs:
           echo "$GHCR_TOKEN" | sudo docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
           $DC pull --quiet
           $DC up -d postgres redis redpanda clickhouse tempo
-          $DC run --rm migrate
+          # -T and </dev/null: `compose run` otherwise reads stdin, which here is
+          # the rest of this heredoc script, so every later line silently never
+          # ran (the first pipeline deploy "passed" with the old containers).
+          $DC run --rm -T migrate </dev/null
           $DC up -d --remove-orphans
           sudo docker logout ghcr.io >/dev/null
           EOF
@@ -147,9 +150,12 @@ jobs:
         run: |
           echo "Waiting for services to report healthy..."
           for i in $(seq 1 30); do
-            STATUS=$(ssh vm 'cd ~/redline && sudo docker compose -f docker-compose.prod.yml ps --format "{{.Service}} {{.Health}}"' )
-            UNHEALTHY=$(echo "$STATUS" | grep -E "_service" | grep -vc " healthy" || true)
-            if [ "$UNHEALTHY" = "0" ] && curl -fsS --max-time 10 "https://$DOMAIN/health" >/dev/null; then
+            STATUS=$(ssh vm 'cd ~/redline && sudo docker compose -f docker-compose.prod.yml ps --format "{{.Service}} {{.Health}} {{.Image}}"' )
+            UNHEALTHY=$(echo "$STATUS" | grep -E "^[a-z]+_service " | grep -vc " healthy " || true)
+            # Healthy isn't enough: the containers must be running THIS commit's
+            # images, or a rollout that never happened would pass as green.
+            STALE=$(echo "$STATUS" | grep -E "^([a-z]+_service|[a-z]+_worker|gateway) " | grep -vc ":${GITHUB_SHA}$" || true)
+            if [ "$UNHEALTHY" = "0" ] && [ "$STALE" = "0" ] && curl -fsS --max-time 10 "https://$DOMAIN/health" >/dev/null; then
               echo "$STATUS"
               echo "✅ All services healthy and https://$DOMAIN is serving."
               exit 0
