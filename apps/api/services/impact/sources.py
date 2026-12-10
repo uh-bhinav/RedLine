@@ -93,6 +93,7 @@ class PyImport:
     names: list
     level: int
     lineno: int
+    bound: list = field(default_factory=list)  # name each import binds (asname or name), parallel to names
 
 
 def python_imports(source: str) -> tuple:
@@ -107,7 +108,9 @@ def python_imports(source: str) -> tuple:
             for alias in node.names:
                 imports.append(PyImport(alias.name, [], 0, node.lineno))
         elif isinstance(node, ast.ImportFrom):
-            imports.append(PyImport(node.module or "", [a.name for a in node.names if a.name != "*"], node.level, node.lineno))
+            aliases = [a for a in node.names if a.name != "*"]
+            imports.append(PyImport(node.module or "", [a.name for a in aliases], node.level, node.lineno,
+                                    [a.asname or a.name for a in aliases]))
     return imports, True
 
 
@@ -153,38 +156,42 @@ class PythonResolver:
     def resolve(self, importer: str, imp: PyImport) -> tuple:
         """-> (resolved files, looks_internal). Unresolved-but-internal-looking
         imports are what the engine reports as broken imports."""
-        targets: list = []
+        pairs, internal = self.resolve_names(importer, imp)
+        return list(dict.fromkeys(f for _, f in pairs)), internal
+
+    def resolve_names(self, importer: str, imp: PyImport) -> tuple:
+        """Per-name resolution -> ([(name or None, file)], looks_internal).
+
+        `from pkg import sub, Symbol` resolves `sub` to pkg/sub.py when that
+        submodule exists and `Symbol` to pkg/__init__.py (or pkg.py); the
+        caller can then follow re-exports out of __init__.py."""
         if imp.level > 0:
             base_dir = posixpath.dirname(importer)
             for _ in range(imp.level - 1):
                 base_dir = posixpath.dirname(base_dir)
-            for name in imp.names:
-                f = self._module_file(base_dir, f"{imp.module}.{name}" if imp.module else name)
-                if f:
-                    targets.append(f)
-            if not targets:
-                f = self._module_file(base_dir, imp.module)
-                if f:
-                    targets.append(f)
-            return targets, True
+            return self._resolve_in(base_dir, imp), True
 
         first = imp.module.split(".")[0]
-        looks_internal = first in self.top_level and first not in STDLIB
         if first in STDLIB and first not in self.top_level:
             return [], False
         for root in self.roots:
-            hit = []
-            for name in imp.names:
-                f = self._module_file(root, f"{imp.module}.{name}")
-                if f:
-                    hit.append(f)
-            if not hit:
-                f = self._module_file(root, imp.module)
-                if f:
-                    hit.append(f)
-            if hit:
-                return hit, True
-        return [], looks_internal
+            pairs = self._resolve_in(root, imp)
+            if pairs:
+                return pairs, True
+        return [], first in self.top_level
+
+    def _resolve_in(self, base_dir: str, imp: PyImport) -> list:
+        module_file = self._module_file(base_dir, imp.module)
+        if not imp.names:
+            return [(None, module_file)] if module_file else []
+        pairs = []
+        for name in imp.names:
+            sub = self._module_file(base_dir, f"{imp.module}.{name}" if imp.module else name)
+            if sub:
+                pairs.append((name, sub))
+            elif module_file:
+                pairs.append((name, module_file))
+        return pairs
 
 
 # ---------------------------------------------------------------------------

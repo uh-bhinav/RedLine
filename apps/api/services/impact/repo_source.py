@@ -141,6 +141,25 @@ def github_pr_metadata(repo: GitHubRepo, pr_number: int, token: str = "") -> dic
         return None
 
 
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _pr_base_commit(git: GitRepo, sha: str) -> str | None:
+    """The PR's base commit as GitHub recorded it (stable after merge, unlike
+    the base branch). Fetched by sha if the mirror doesn't have it."""
+    if not _SHA40.match(sha):
+        return None
+    try:
+        return git.resolve(sha)
+    except InvalidRefError:
+        pass
+    try:
+        git.run("fetch", "--quiet", "--no-tags", "origin", sha, timeout=CLONE_TIMEOUT)
+        return git.resolve(sha)
+    except (GitError, InvalidRefError):
+        return None
+
+
 def resolve_pull_request(cache: MirrorCache, git: GitRepo, repo: GitHubRepo, pr_number: int, token: str = "") -> ResolvedChange:
     meta = github_pr_metadata(repo, pr_number, token)
     has_head, has_merge = cache.fetch_pr(git, pr_number)
@@ -149,12 +168,14 @@ def resolve_pull_request(cache: MirrorCache, git: GitRepo, repo: GitHubRepo, pr_
     head_ref = f"refs/redline/pr/{pr_number}/head"
     if meta:
         base_branch = meta.get("base", {}).get("ref") or ""
-        try:
-            validate_ref(base_branch)
-            git.resolve(base_branch)
-            base_ref = base_branch
-        except (InvalidRefError, ValueError):
-            base_ref = default_branch(git)
+        base_ref = _pr_base_commit(git, meta.get("base", {}).get("sha") or "")
+        if base_ref is None:
+            try:
+                validate_ref(base_branch)
+                git.resolve(base_branch)
+                base_ref = base_branch
+            except (InvalidRefError, ValueError):
+                base_ref = default_branch(git)
         return ResolvedChange(
             base_ref=base_ref,
             head_ref=head_ref,

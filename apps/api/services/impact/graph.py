@@ -111,6 +111,46 @@ class DepGraph:
         return sorted(result)
 
 
+def _parse(path: str, blob: str, text: str, cache: dict):
+    lang = language_of(path)
+    key = (blob, lang)
+    if key not in cache:
+        cache[key] = python_imports(text) if lang == "python" else (ts_imports(text), True)
+    return cache[key]
+
+
+def _reexports(sources: dict, py: PythonResolver, cache: dict) -> dict:
+    """__init__.py re-exports: {(init_file, bound_name): defining_file}.
+
+    `from .app import Flask` inside flask/__init__.py means
+    `from flask import Flask` really depends on flask/app.py -- not on every
+    module the package __init__ happens to import. Following this is what
+    keeps package hubs from making every change look repo-wide."""
+    table: dict = {}
+    for path, (blob, text) in sources.items():
+        if not path.endswith("__init__.py"):
+            continue
+        imports, _ = _parse(path, blob, text, cache)
+        for imp in imports:
+            if not imp.names:
+                continue
+            pairs, _ = py.resolve_names(path, imp)
+            by_name = dict(pairs)
+            for name, bound in zip(imp.names, imp.bound or imp.names):
+                target = by_name.get(name)
+                if target and target != path:
+                    table[(path, bound)] = target
+    return table
+
+
+def _follow(table: dict, file: str, name: str | None) -> str:
+    seen = set()
+    while name is not None and (file, name) in table and (file, name) not in seen:
+        seen.add((file, name))
+        file = table[(file, name)]
+    return file
+
+
 def build_graph(sources: dict, all_paths: set, tsconfigs: dict, parse_cache: dict | None = None) -> DepGraph:
     """sources: path -> (blob sha, text) for every analysable source file.
     all_paths: every path in the tree (resolution needs non-source files too,
@@ -121,25 +161,20 @@ def build_graph(sources: dict, all_paths: set, tsconfigs: dict, parse_cache: dic
     graph = DepGraph(nodes=set(sources))
     py = PythonResolver(all_paths)
     ts = TsResolver(all_paths, tsconfigs)
+    reexports = _reexports(sources, py, cache)
     for path in sorted(sources):
         blob, text = sources[path]
-        lang = language_of(path)
-        key = (blob, lang)
-        if key not in cache:
-            if lang == "python":
-                cache[key] = python_imports(text)
-            else:
-                cache[key] = (ts_imports(text), True)
-        imports, ok = cache[key]
+        imports, ok = _parse(path, blob, text, cache)
         if not ok:
             graph.parse_errors += 1
-        if lang == "python":
+        if language_of(path) == "python":
             for imp in imports:
-                targets, internal = py.resolve(path, imp)
-                for t in targets:
-                    if t in graph.nodes:
-                        graph.add_edge(path, t)
-                if not targets and internal:
+                pairs, internal = py.resolve_names(path, imp)
+                for name, target in pairs:
+                    target = _follow(reexports, target, name) if target.endswith("__init__.py") else target
+                    if target in graph.nodes:
+                        graph.add_edge(path, target)
+                if not pairs and internal:
                     dots = "." * imp.level
                     graph.unresolved.append(BrokenImport(path, f"{dots}{imp.module}", imp.lineno))
         else:

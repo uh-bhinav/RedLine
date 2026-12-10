@@ -11,6 +11,7 @@ from apps.api.models.tenant import Tenant
 from apps.api.models.user import User
 from apps.api.models.refresh_token import RefreshToken
 from apps.api.models.drift import DriftAlert, DriftSnapshot
+from apps.api.models.impact import ImpactAnalysis, ImpactRepository
 
 __all__ = [
     "Tenant",
@@ -33,4 +34,6 @@ __all__ = [
     "LoadRun",
     "FailureCluster",
     "CandidateCase",
+    "ImpactRepository",
+    "ImpactAnalysis",
 ]

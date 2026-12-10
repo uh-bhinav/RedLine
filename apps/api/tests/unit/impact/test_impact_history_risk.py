@@ -147,3 +147,11 @@ def test_risk_is_deterministic():
     s = Signals(lines_changed=321, files_changed=7, graph_size=50, affected_files=9, direct_dependents=3,
                 missing_confidences=(0.6, 0.8), changed_source_lines=200, untested_source_lines=40, familiarity=0.4)
     assert compute_risk(s) == compute_risk(s)
+
+
+def test_lockfile_is_never_a_rule_source_but_can_be_a_target():
+    commits = [_c(i, ["package.json", "package-lock.json"]) for i in range(5)] + [_c(9 + i, ["src/a.ts"]) for i in range(10)]
+    h = mine(list(reversed(commits)))
+    assert cochange.analyze(h, {"package-lock.json"}, {"package.json", "package-lock.json"}, DepGraph())["missing"] == []
+    missing = cochange.analyze(h, {"package.json"}, {"package.json", "package-lock.json"}, DepGraph())["missing"]
+    assert [m["path"] for m in missing] == ["package-lock.json"]

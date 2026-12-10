@@ -38,6 +38,8 @@ TOPICS = [
     "load.requested",
     "eval.requested.dead-letter",
     "load.requested.dead-letter",
+    "impact.requested",
+    "impact.requested.dead-letter",
 ]
 
 

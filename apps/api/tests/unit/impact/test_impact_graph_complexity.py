@@ -108,3 +108,29 @@ def test_ts_complexity_ignores_strings_comments_and_optional_chaining():
     branchy = ts_complexity("function f(a) { if (a && b) { return c ? 1 : 2; } for (;;) {} }")
     assert noisy.total == base.total + 1  # only the ?? counts
     assert branchy.total == base.total + 4  # if, &&, ternary, for
+
+
+def test_reexported_symbol_resolves_to_defining_module_not_package_hub():
+    sources = {
+        "flaskish/__init__.py": ("i", "from .app import App as App\nfrom .helpers import url_for\nfrom . import cli\n"),
+        "flaskish/app.py": ("a", "class App: ...\n"),
+        "flaskish/helpers.py": ("h", "def url_for(): ...\n"),
+        "flaskish/cli.py": ("c", "def main(): ...\n"),
+        "user.py": ("u", "from flaskish import App\n"),
+        "user2.py": ("u2", "import flaskish\n"),
+    }
+    g = build_graph(sources, set(sources), {})
+    assert g.forward["user.py"] == {"flaskish/app.py"}  # not the whole package
+    assert g.forward["user2.py"] == {"flaskish/__init__.py"}  # plain module import still hits __init__
+    assert "user.py" not in g.dependents(["flaskish/helpers.py"])
+    assert "user2.py" in g.dependents(["flaskish/helpers.py"])
+
+
+def test_from_import_mixing_submodule_and_symbol_keeps_both():
+    sources = {
+        "pkg/__init__.py": ("i", "VERSION = 1\n"),
+        "pkg/sub.py": ("s", ""),
+        "m.py": ("m", "from pkg import sub, VERSION\n"),
+    }
+    g = build_graph(sources, set(sources), {})
+    assert g.forward["m.py"] == {"pkg/sub.py", "pkg/__init__.py"}

@@ -16,7 +16,10 @@ relationship in either direction the coupling is *hidden* -- the kind no
 compiler, linter or test will catch (API schema ↔ generated client types,
 config ↔ docs, migration ↔ model).
 """
+import posixpath
 from dataclasses import dataclass
+
+from apps.api.services.impact.sources import GENERATED_NAMES
 
 MIN_SUPPORT = 3
 MIN_CONFIDENCE = 0.5
@@ -77,6 +80,8 @@ def analyze(history, changed: set, head_paths: set, graph, *, limit: int = 15) -
     missing: dict = {}
     satisfied = []
     for source in sorted(changed):
+        if posixpath.basename(source) in GENERATED_NAMES:
+            continue  # lockfiles change with everything; weak evidence as a *source*
         for rule in rules_from(history, source):
             if rule.target in changed:
                 if rule.source < rule.target:

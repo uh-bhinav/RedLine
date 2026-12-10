@@ -135,6 +135,21 @@ class GitRepo:
             # Unrelated histories: fall back to the base itself.
             return a
 
+    def merged_base(self, base: str, head: str) -> str | None:
+        """If `head` is already merged into `base`, return the first parent of
+        the commit that merged it (the base as it was just before the merge),
+        so an already-merged change can still be analysed. None otherwise."""
+        try:
+            path = self.text("rev-list", "--ancestry-path", "--first-parent", "--reverse", f"{head}..{base}").split()
+        except GitError:
+            return None
+        if not path:
+            return None
+        try:
+            return self.text("rev-parse", "--verify", "--quiet", f"{path[0]}^1").strip() or None
+        except GitError:
+            return None
+
     def commit_time(self, sha: str) -> int:
         return int(self.text("show", "-s", "--format=%ct", sha).strip() or 0)
 

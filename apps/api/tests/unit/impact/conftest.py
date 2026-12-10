@@ -54,6 +54,11 @@ class RepoBuilder:
     def checkout(self, name: str):
         self._git("checkout", "-q", name)
 
+    def merge(self, branch: str, message: str = "merge") -> str:
+        self._clock += 3600
+        self._git("merge", "--no-ff", "-q", "-m", message, branch)
+        return self._git("rev-parse", "HEAD")
+
     def ref(self, name: str, sha: str):
         self._git("update-ref", name, sha)
 

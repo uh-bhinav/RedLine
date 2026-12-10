@@ -73,6 +73,13 @@ def analyze(repo: GitRepo, base_ref: str, head_ref: str, *, authors: dict | None
     base_sha = repo.resolve(base_ref)
     head_sha = repo.resolve(head_ref)
     merge_base = repo.merge_base(base_sha, head_sha)
+    if merge_base == head_sha and base_sha != head_sha:
+        # head is already merged into base (e.g. a merged pull request):
+        # compare against base as it was just before the merge.
+        before_merge = repo.merged_base(base_sha, head_sha)
+        if before_merge:
+            base_sha = before_merge
+            merge_base = repo.merge_base(base_sha, head_sha)
     changed = repo.diff(merge_base, head_sha)
     timer.lap("diff")
 
@@ -254,9 +261,11 @@ def analyze(repo: GitRepo, base_ref: str, head_ref: str, *, authors: dict | None
     signals = Signals(
         lines_changed=lines_changed,
         files_changed=len(counted),
-        graph_size=len(head_graph.nodes),
-        affected_files=len(deps),
-        direct_dependents=direct,
+        # Production blast radius: tests can observe the change too, but they
+        # are reported (and scored) by test impact, not as deployment surface.
+        graph_size=sum(1 for n in head_graph.nodes if not is_test_file(n)),
+        affected_files=sum(1 for p in deps if not is_test_file(p)),
+        direct_dependents=sum(1 for p, (d, _) in deps.items() if d == 1 and not is_test_file(p)),
         max_hotspot=max_hot[0],
         hotspot_file=max_hot[1],
         # Shrink by support: 3-for-3 is suggestive, 30-for-30 is near-certain.
@@ -293,7 +302,9 @@ def analyze(repo: GitRepo, base_ref: str, head_ref: str, *, authors: dict | None
             "graph_files": len(head_graph.nodes),
             "affected_files": len(deps),
             "direct_dependents": direct,
-            "blast_radius_pct": round(100 * len(deps) / len(head_graph.nodes), 1) if head_graph.nodes else 0.0,
+            "blast_radius_pct": round(100 * signals.affected_files / signals.graph_size, 1) if signals.graph_size else 0.0,
+            "production_files": signals.graph_size,
+            "production_affected": signals.affected_files,
             "tests_selected": tests["selected_count"],
             "tests_total": tests["total_tests"],
             "untested_changes": len(tests["untested_changes"]),

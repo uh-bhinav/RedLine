@@ -118,6 +118,18 @@ def test_merge_base_excludes_unrelated_base_progress(project):
     assert [c["path"] for c in r["changed_files"]] == ["app/orphan.py"]
 
 
+def test_already_merged_branch_still_analysed(project):
+    project.commit({}, "fork point")
+    project.branch("feature")
+    project.commit({"app/orphan.py": "def lonely():\n    return 4\n"}, "feature work")
+    project.checkout("main")
+    project.commit({"app/core.py": "def compute(x):\n    return 1\n"}, "main moves on")
+    project.merge("feature", "Merge feature")
+    project.commit({"app/api.py": "from app.service import run\n"}, "after merge")
+    r = analyze(GitRepo(project.path), "main", "feature")
+    assert [c["path"] for c in r["changed_files"]] == ["app/orphan.py"]
+
+
 def test_empty_change_is_low_risk(project):
     sha = project.commit({}, "noop")
     r = analyze(GitRepo(project.path), sha, sha)
