@@ -148,7 +148,22 @@ Log in at https://redline-devops.centralindia.cloudapp.azure.com → Dashboard �
 
 ---
 
-## 4. Questions the panel may ask
+## 4. Real incidents the pipeline caught while we built it (strong talking points)
+
+These all happened for real. The PRs and Actions runs are in the repo as evidence.
+
+| # | What happened | What caught it | Where to show it |
+|---|---|---|---|
+| 1 | We switched the agent to a cheaper model (`gemini-3.5-flash-lite`) to stay inside the free quota. The new model started **hedging on follow-up questions** ("I don't know which part you mean"). | **ML Model Validation**: `case_003_multiturn_followup` failed 3 runs in a row and blocked the merge, while every code test passed. We fixed the prompt, and the judge went from 1/3 to 3/3. | PR #11 → Checks → ML Model Validation history |
+| 2 | ClickHouse outgrew its memory cap after about 6 hours on the server. | The **deploy** refused to roll out onto an unhealthy dependency. Production kept serving the previous version. | Actions → Deploy → the first failed run (from PR #6) |
+| 3 | A deploy script bug meant the "rollout" step never actually replaced the containers, but still reported green. | We spotted it in post-deploy verification and **hardened the health check**: it now fails unless every container runs the exact commit SHA being deployed. | PR #11, `deploy.yml` "Health check" step |
+| 4 | Free-tier Gemini quotas (per-minute and per-day) caused 429 errors in CI. | Retries for transient errors, a smaller CI LLM footprint, and a dedicated API project. | PR #10, `ci_model_gate.py` (`_is_transient`) |
+
+> *"The pipeline didn't just pass our demo changes. It caught three real problems in our own work tonight, before they reached production."*
+
+---
+
+## 5. Questions the panel may ask
 
 | Question | Answer |
 |---|---|
@@ -163,11 +178,12 @@ Log in at https://redline-devops.centralindia.cloudapp.azure.com → Dashboard �
 
 ---
 
-## 5. If something goes wrong live
+## 6. If something goes wrong live
 
 | Problem | Do this |
 |---|---|
 | ML Model Validation or Integration Tests fail with **`429 RESOURCE_EXHAUSTED`** or **`503 UNAVAILABLE`** | That's the **free-tier Gemini quota or a Google-side overload**, not a code bug. A per-minute limit clears in seconds: open the run and click **Re-run failed jobs**. If it says *"per day"*, show an earlier green run instead (PR #3/#5/#7). Tell the panel: *"On a paid tier this disappears; the gate already retries transient provider errors automatically."* |
+| ML Model Validation fails on the *good* PR with a **case failing** (not a 429/503) | LLM output varies a little between runs. Click **Re-run failed jobs**. If it fails again on the same case, that's a real quality signal: open the Summary and read out which scorer failed. Explaining *why* the gate failed is itself a good demo. |
 | CI is slow | Talk through the pipeline diagram while it runs, or show an earlier completed run in the Actions tab. |
 | Deploy fails | Open the failed step. Explain that the **rollback step** restored the previous version and the live site stayed up. That's the safety net working, and it happened for real during setup: ClickHouse ran out of memory, the rollout halted, and production kept serving. Then click **Re-run all jobs**. |
 | Live site doesn't load | Azure portal → check the VM is **Running**. Or SSH in and check:<br>`ssh -i ~/.ssh/redline_deploy azureuser@<IP>`<br>`cd ~/redline && sudo docker compose -f docker-compose.prod.yml ps` |
@@ -175,6 +191,6 @@ Log in at https://redline-devops.centralindia.cloudapp.azure.com → Dashboard �
 
 ---
 
-## 6. After the demo
+## 7. After the demo
 
 Azure portal → `redline-vm` → **Stop**, to save credit. **Start** brings it back with the same IP and domain.
