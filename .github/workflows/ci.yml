@@ -54,6 +54,8 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg2://unused:unused@127.0.0.1:5432/unused
       JWT_SECRET_KEY: ci_unit_test_secret_not_for_production
+      # Agent modules construct a genai.Client at import; unit tests never call it.
+      GEMINI_API_KEY: dummy-key-unit-tests-make-no-llm-calls
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
