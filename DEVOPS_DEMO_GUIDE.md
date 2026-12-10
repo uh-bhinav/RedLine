@@ -146,6 +146,19 @@ Open the PR titled **"feat(rag-agent): friendlier fallback instead of 'I don't k
 Log in at https://redline-devops.centralindia.cloudapp.azure.com → Dashboard → **Agents** → `rag-agent` → **Run eval**. The eval runs on the server (eval worker → Gemini) and the results appear in **Runs**.
 > "This is the actual product running in production on the server our pipeline deployed."
 
+### Act 6: Blast Radius, our standalone product (3 min)
+
+RedLine's second product: change-impact and deployment-risk analysis for **any** GitHub pull request. No agent, no LLM. It's fully deterministic. Product doc: [`docs/blast-radius/README.md`](docs/blast-radius/README.md).
+
+1. **On the PR itself:** open any recent PR's conversation tab and show the **Blast Radius** comment that the CI job posted (risk score, forgotten files, tests to run). It's advisory: it never blocks.
+2. **In the app:** **Blast Radius** → click the example **Flask PR #6133** → the report opens in about 5 s.
+   - Gauge + factor bars: hover *Missing co-changes* for the evidence.
+   - **Forgotten files** tab: "`src/flask/app.py` changed with `sansio/scaffold.py` in 71% of past commits". Show the real commits listed as evidence.
+   - **Blast radius** tab: the import tree, column = hops from the change.
+   - **Test impact** tab: the exact `pytest` command to run.
+3. **CLI:** `agentbench impact https://github.com/pallets/flask --pr 6133 --fail-on high`. The same engine, scriptable as a gate.
+> "Linters see inside the changed files. Blast Radius sees what the change does to the *rest* of the codebase, and what the author forgot, by mining the team's own commit history."
+
 ---
 
 ## 4. Real incidents the pipeline caught while we built it (strong talking points)

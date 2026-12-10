@@ -2,6 +2,7 @@ import typer
 
 from apps.cli.commands.ci_check import ci_check_cmd
 from apps.cli.commands.diff import diff_cmd
+from apps.cli.commands.impact import impact_cmd
 from apps.cli.commands.init import init_cmd
 from apps.cli.commands.load import load_cmd
 from apps.cli.commands.login import login_cmd
@@ -35,6 +36,7 @@ app.command("candidates-list")(candidates_list_cmd)
 app.command("candidates-approve")(candidates_approve_cmd)
 app.command("candidates-reject")(candidates_reject_cmd)
 app.command("ci-check")(ci_check_cmd)
+app.command("impact")(impact_cmd)
 
 if __name__ == "__main__":
     app()

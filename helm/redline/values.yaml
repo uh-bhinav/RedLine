@@ -86,6 +86,33 @@ loadWorker:
       cpu: "2000m"
       memory: "2Gi"
 
+# Blast Radius (change-impact analysis). The worker's profile is git network
+# I/O + CPU-bound parsing of whole repositories -- unlike both eval and load
+# workers -- so it scales on its own topic's lag.
+impactService:
+  replicaCount: 1
+  port: 8004
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "192Mi"
+    limits:
+      cpu: "500m"
+      memory: "384Mi"
+
+impactWorker:
+  lagThreshold: "2"
+  minReplicas: 0
+  maxReplicas: 4
+  cacheSize: "5Gi"
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "384Mi"
+    limits:
+      cpu: "1500m"
+      memory: "1Gi"
+
 gateway:
   port: 80
 

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: impact-service
+  namespace: redline
+  labels:
+    {{- include "redline.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: impact-service
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.impactService.port }}
+      targetPort: {{ .Values.impactService.port }}
