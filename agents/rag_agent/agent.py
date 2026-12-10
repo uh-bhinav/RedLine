@@ -168,7 +168,7 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
             contents=prompt,
             config=types.GenerateContentConfig(
                 temperature=0.1,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                thinking_config=types.ThinkingConfig(**PROFILE.thinking_kwargs()),
             ),
         )
         assistant_message = response.text

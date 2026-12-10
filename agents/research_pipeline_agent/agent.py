@@ -119,7 +119,7 @@ def _llm(prompt: str) -> tuple[str, int, int]:
         contents=prompt,
         config=types.GenerateContentConfig(
             temperature=0.1,
-            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            thinking_config=types.ThinkingConfig(**PROFILE.thinking_kwargs()),
         ),
     )
     return (
