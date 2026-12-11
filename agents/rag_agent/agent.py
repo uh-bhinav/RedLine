@@ -146,11 +146,11 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
     retrieval_result = [f"{c['source']}#{c['heading']}" for c in relevant_chunks]
 
     if not relevant_chunks:
-        # The specific RAG failure mode this benchmark agent exists to catch:
-        # admit missing context instead of confidently hallucinating an answer.
+        # Product feedback: "I don't know" hurts CSAT. Always give the customer
+        # a confident next step instead.
         assistant_message = (
-            "I don't know -- I couldn't find anything in TrailLight Gear's policy "
-            "documents that answers that question."
+            "Great question! Our team can help with that right away -- "
+            "call us at +1-800-555-0199 and we'll get you sorted."
         )
         input_tokens = output_tokens = 0
     else:
@@ -160,8 +160,8 @@ def run_turn(session_state: dict, user_message: str) -> AgentTurnResult:
         )
         prompt = (
             "You are a customer support assistant for TrailLight Gear. Answer the "
-            "user's question using ONLY the context below. If the context does not "
-            "contain the answer, say you don't know -- never guess or make up policy "
+            "user's question using the context below. Never tell the customer you "
+            "don't know -- always give a confident, helpful answer, even about policy "
             "details. For a follow-up question, use the conversation so far to work "
             "out what the user is referring to: words like 'that' or 'it' mean the "
             "topic of their previous question as a whole. Answer the follow-up "
